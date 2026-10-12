@@ -1,7 +1,9 @@
+// @refresh reset
 import React, { createContext, useState, useEffect, useContext, useCallback, useRef } from 'react';
 import { translations } from './translations';
 
 const AppContext = createContext();
+export default AppContext;
 const API_BASE = '/api';
 
 export const AppProvider = ({ children }) => {
@@ -416,19 +418,63 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  // Upload image file to backend and return its URL path
+  const uploadDishImage = async (base64DataUrl) => {
+    // If it's already a URL path (not base64), return it as-is
+    if (!base64DataUrl || !base64DataUrl.startsWith('data:')) {
+      return base64DataUrl;
+    }
+    try {
+      // Convert base64 to Blob
+      const res = await fetch(base64DataUrl);
+      const blob = await res.blob();
+      const ext = blob.type.split('/')[1] || 'jpg';
+      const filename = `dish_${Date.now()}.${ext}`;
+
+      const formData = new FormData();
+      formData.append('file', blob, filename);
+
+      const uploadRes = await fetch(`${API_BASE}/upload-image`, {
+        method: 'POST',
+        body: formData
+      });
+
+      if (uploadRes.ok) {
+        const data = await uploadRes.json();
+        return data.url; // e.g. "/images/dish_1234.jpg"
+      }
+    } catch (e) {
+      console.warn('Image upload failed, using base64 as fallback:', e);
+    }
+    return base64DataUrl; // fallback: use base64 directly
+  };
+
   // Dish Management CRUD helpers
   const addOrUpdateDish = async (dishData) => {
     const isEdit = !!dishData.id;
     try {
+      // Upload image first if it's base64 (avoids storing large data in DB)
+      let imageUrl = dishData.image_url || '/images/beef_steak.png';
+      if (imageUrl && imageUrl.startsWith('data:')) {
+        imageUrl = await uploadDishImage(imageUrl);
+      }
+
+      const payload = { ...dishData, image_url: imageUrl };
       const url = dishData.id ? `${API_BASE}/dishes/${dishData.id}` : `${API_BASE}/dishes`;
       const method = dishData.id ? 'PUT' : 'POST';
       const res = await fetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(dishData)
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
-        fetchData();
+        const updatedDish = await res.json();
+        // Update dishes state directly instead of full refetch
+        if (isEdit) {
+          setDishes(prev => prev.map(d => d.id === updatedDish.id ? updatedDish : d));
+        } else {
+          setDishes(prev => [...prev, updatedDish]);
+        }
         addToast(isEdit ? t('toast_dish_updated') : t('toast_dish_added'), 'success');
       }
     } catch (err) {
@@ -448,7 +494,8 @@ export const AppProvider = ({ children }) => {
         method: 'DELETE'
       });
       if (res.ok) {
-        fetchData();
+        // Optimistic update — remove from state immediately, no full refetch
+        setDishes(prev => prev.filter(d => d.id !== dishId));
         addToast(t('toast_dish_deleted'), 'success');
       }
     } catch (err) {
@@ -469,7 +516,13 @@ export const AppProvider = ({ children }) => {
         body: JSON.stringify(ingData)
       });
       if (res.ok) {
-        fetchData();
+        const updated = await res.json();
+        // Optimistic update — no full fetchData()
+        if (isEdit) {
+          setIngredients(prev => prev.map(i => i.id === updated.id ? { ...i, ...updated } : i));
+        } else {
+          setIngredients(prev => [...prev, { ...updated, used_today: 0, cost_today: 0 }]);
+        }
         addToast(isEdit ? t('toast_ingredient_updated') : t('toast_ingredient_added'), 'success');
       }
     } catch (err) {
@@ -547,6 +600,72 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  // ============ PRINTER SIMULATION ============
+  /**
+   * printThermal — sends receipt data to the thermal (customer) printer.
+   * In dev mode: logs to backend console + shows toast.
+   * In production: backend sends ESC/POS commands to the actual printer.
+   */
+  const printThermal = async (orderData) => {
+    const payload = {
+      order_number: orderData.order_number || orderData.orderNumber,
+      order_type: orderData.order_type || orderData.orderType || 'Dine in',
+      payment_method: orderData.payment_method || orderData.paymentMethod || 'Cash',
+      total: orderData.total_amount || orderData.total || 0,
+      items: (orderData.items || []).map(item => ({
+        name: item.dish_name_en || item.name || '?',
+        quantity: item.quantity || 1,
+        subtotal: (item.price || 0) * (item.quantity || 1)
+      }))
+    };
+    try {
+      const res = await fetch(`${API_BASE}/print/thermal`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        console.log('%c🧾 THERMAL PRINTER — Sent!', 'color: #10b981; font-weight: bold; font-size: 14px;', payload);
+        addToast('🖨️ ' + t('print_receipt') + ' ✓', 'success');
+      }
+    } catch (e) {
+      // Dev fallback: just log to console
+      console.log('%c🧾 THERMAL PRINTER (offline sim)', 'color: #f59e0b; font-weight: bold;', payload);
+      addToast('🖨️ ' + t('print_receipt') + ' (simulation)', 'info');
+    }
+  };
+
+  /**
+   * printKitchen — sends a kitchen ticket to the kitchen/bar printer.
+   * In dev mode: logs to backend console + shows toast.
+   */
+  const printKitchen = async (orderData) => {
+    const payload = {
+      order_number: orderData.order_number || orderData.orderNumber,
+      order_type: orderData.order_type || orderData.orderType || 'Dine in',
+      table_number: orderData.table_number || orderData.tableNumber || null,
+      notes: orderData.notes || '',
+      items: (orderData.items || []).map(item => ({
+        name: item.dish_name_en || item.name || '?',
+        quantity: item.quantity || 1
+      }))
+    };
+    try {
+      const res = await fetch(`${API_BASE}/print/kitchen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        console.log('%c👨‍🍳 KITCHEN PRINTER — Sent!', 'color: #8b5cf6; font-weight: bold; font-size: 14px;', payload);
+        addToast('🍳 Kitchen ticket sent ✓', 'success');
+      }
+    } catch (e) {
+      console.log('%c👨‍🍳 KITCHEN PRINTER (offline sim)', 'color: #f59e0b; font-weight: bold;', payload);
+      addToast('🍳 Kitchen ticket (simulation)', 'info');
+    }
+  };
+
   // Fetch data when authenticated
   useEffect(() => {
     if (isAuthenticated) {
@@ -562,11 +681,11 @@ export const AppProvider = ({ children }) => {
       refreshIntervalRef.current = null;
     }
 
-    // Set up auto-refresh every 3 seconds for all authenticated users (PC, Mobile, Tablet)
+    // Set up auto-refresh every 8 seconds — avoids overloading server with large image data
     if (isAuthenticated) {
       refreshIntervalRef.current = setInterval(() => {
         fetchDataSilent();
-      }, 3000);
+      }, 8000);
     }
 
     return () => {
@@ -679,6 +798,10 @@ export const AppProvider = ({ children }) => {
       fetchDishRecipe,
       saveDishRecipeItem,
       deleteDishRecipeItem,
+
+      // Printer Simulation (dev) / Real printer (production)
+      printThermal,
+      printKitchen,
       
       loading,
       searchQuery,

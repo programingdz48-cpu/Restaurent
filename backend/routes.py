@@ -1,12 +1,118 @@
 import subprocess
 import json
 import socket
-from flask import Blueprint, request, jsonify
+import os
+from flask import Blueprint, request, jsonify, send_from_directory
+from werkzeug.utils import secure_filename
 from models import db, User, Category, Dish, Ingredient, Recipe, RestaurantTable, Order, OrderItem, InventoryLog
 from datetime import datetime, timedelta
 from sqlalchemy import func
 
 api_bp = Blueprint('api', __name__, url_prefix='/api')
+
+# ── STATIC IMAGES DIRECTORY ──────────────────────────────────────────────────
+IMAGES_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'frontend', 'public', 'images')
+os.makedirs(IMAGES_DIR, exist_ok=True)
+
+ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp', 'avif', 'gif'}
+
+def allowed_file(filename):
+    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+
+# ── IMAGE UPLOAD ENDPOINT ─────────────────────────────────────────────────────
+@api_bp.route('/upload-image', methods=['POST'])
+def upload_image():
+    """Upload a dish image file and return its public URL path."""
+    if 'file' not in request.files:
+        return jsonify({'error': 'No file provided'}), 400
+
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({'error': 'Empty filename'}), 400
+
+    if file and allowed_file(file.filename):
+        filename = secure_filename(file.filename)
+        # Ensure unique filename
+        base, ext = os.path.splitext(filename)
+        unique_name = f"{base}_{int(datetime.utcnow().timestamp())}{ext}"
+        save_path = os.path.join(IMAGES_DIR, unique_name)
+        file.save(save_path)
+        return jsonify({'url': f'/images/{unique_name}', 'filename': unique_name}), 201
+
+    return jsonify({'error': 'File type not allowed'}), 400
+
+
+# ── PRINTER SIMULATION (DEV MODE) ─────────────────────────────────────────────
+@api_bp.route('/print/thermal', methods=['POST'])
+def print_thermal():
+    """
+    Simulate sending a receipt to the Thermal (customer) printer.
+    In production: replace body with ESC/POS commands to your printer.
+    In dev mode: logs receipt content and returns success.
+    """
+    data = request.json or {}
+    order_number = data.get('order_number', 'N/A')
+    items = data.get('items', [])
+    total = data.get('total', 0)
+    payment = data.get('payment_method', 'Cash')
+    order_type = data.get('order_type', 'Dine in')
+
+    # DEV: Print to server console (simulates thermal print)
+    print("\n" + "="*40)
+    print(f"🧾 THERMAL RECEIPT — {order_number}")
+    print("="*40)
+    print(f"Type: {order_type}  |  Payment: {payment}")
+    print("-"*40)
+    for item in items:
+        print(f"  {item.get('quantity', 1)}x {item.get('name', '?'):<25} {item.get('subtotal', 0):.2f}")
+    print("-"*40)
+    print(f"  TOTAL: {total:.2f}")
+    print("="*40 + "\n")
+
+    return jsonify({
+        'success': True,
+        'printer': 'thermal',
+        'mode': 'simulation',
+        'order_number': order_number,
+        'message': f'Receipt printed (simulated) for order {order_number}'
+    })
+
+
+@api_bp.route('/print/kitchen', methods=['POST'])
+def print_kitchen():
+    """
+    Simulate sending a kitchen ticket to the Kitchen printer.
+    In production: replace body with ESC/POS commands to your kitchen printer.
+    In dev mode: logs kitchen ticket and returns success.
+    """
+    data = request.json or {}
+    order_number = data.get('order_number', 'N/A')
+    table_number = data.get('table_number')
+    items = data.get('items', [])
+    order_type = data.get('order_type', 'Dine in')
+    notes = data.get('notes', '')
+
+    # DEV: Print to server console (simulates kitchen ticket print)
+    print("\n" + "="*40)
+    print(f"👨‍🍳 KITCHEN TICKET — {order_number}")
+    print("="*40)
+    if table_number:
+        print(f"  TABLE: #{table_number}")
+    print(f"  TYPE:  {order_type}")
+    if notes:
+        print(f"  NOTE:  {notes}")
+    print("-"*40)
+    for item in items:
+        print(f"  [{item.get('quantity', 1)}x] {item.get('name', '?')}")
+    print("="*40 + "\n")
+
+    return jsonify({
+        'success': True,
+        'printer': 'kitchen',
+        'mode': 'simulation',
+        'order_number': order_number,
+        'message': f'Kitchen ticket printed (simulated) for order {order_number}'
+    })
 
 @api_bp.route('/server-info', methods=['GET'])
 def get_server_info():

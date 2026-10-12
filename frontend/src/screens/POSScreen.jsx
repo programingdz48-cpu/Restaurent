@@ -35,7 +35,9 @@ export const POSScreen = () => {
     searchQuery,
     orders,
     tables,
-    addToast
+    addToast,
+    printThermal,
+    printKitchen
   } = useApp();
 
   const [subTab, setSubTabState] = useState(() => {
@@ -123,7 +125,7 @@ export const POSScreen = () => {
       {subTab === 'tracker' ? (
         <OrderTrackerScreen />
       ) : (
-        <div className="flex flex-col xl:flex-row gap-6 min-h-[calc(100vh-10rem)]">
+        <div className="flex flex-col xl:flex-row gap-6 items-start">
           
           {/* LEFT / CENTER COLUMN (Foodies Menu & Dish Cards) */}
       <div className="flex-1 space-y-6">
@@ -255,8 +257,9 @@ export const POSScreen = () => {
 
 
       {/* RIGHT COLUMN (Active Order & Checkout Panel) */}
-      <div className="w-full xl:w-96 bg-white rounded-2xl border border-gray-100 p-5 shadow-sm flex flex-col justify-between">
-        <div>
+      <div className="w-full xl:w-96 bg-white rounded-2xl border border-gray-100 p-5 shadow-sm flex flex-col xl:sticky xl:top-4" style={{ maxHeight: 'calc(100vh - 6rem)' }}>
+        {/* ── TOP SECTION (fixed — never scrolls) ── */}
+        <div className="flex-shrink-0">
           {/* Header Info & Order Type Switcher */}
           <div className="pb-4 border-b border-gray-100 mb-3 space-y-3">
             <div className="flex items-center justify-between">
@@ -358,8 +361,10 @@ export const POSScreen = () => {
 
           </div>
 
-          {/* Cart Itemized List */}
-          <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+        </div>
+
+        {/* ── SCROLLABLE CART ITEMS (grows and scrolls) ── */}
+        <div className="flex-1 overflow-y-auto pr-1 space-y-3 py-3 min-h-0">
             {cartItemsDetailed.length === 0 ? (
               <div className="text-center py-16 text-gray-400 text-xs">
                 <Utensils className="w-10 h-10 mx-auto mb-2 opacity-30 text-[#2A1B3D]" />
@@ -399,11 +404,10 @@ export const POSScreen = () => {
                 );
               })
             )}
-          </div>
         </div>
 
-        {/* Checkout Summary & Payment Footer */}
-        <div className="pt-4 border-t border-gray-100 mt-4 space-y-4">
+        {/* ── BOTTOM SECTION (fixed — always visible) ── */}
+        <div className="flex-shrink-0 pt-4 border-t border-gray-100 mt-2 space-y-4">
           
           {/* Payment Summary */}
           <div className="space-y-2 text-xs">
