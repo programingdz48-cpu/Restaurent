@@ -1,0 +1,98 @@
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+:root {
+  --bg-main: #F8F9FA;
+  --primary-eggplant: #2A1B3D;
+  --primary-eggplant-hover: #3D2957;
+  --badge-dinein-bg: #FDF0CD;
+  --badge-dinein-text: #7A5E0B;
+  --badge-served-bg: #D1F2D9;
+  --badge-served-text: #1B6D36;
+  --badge-waitlist-bg: #FBE3D8;
+  --badge-waitlist-text: #9E381A;
+  --badge-takeaway-bg: #D8EEF8;
+  --badge-takeaway-text: #175B83;
+  --badge-cooking-bg: #FDE6D2;
+  --badge-cooking-text: #8A4210;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Plus Jakarta Sans', 'Cairo', sans-serif;
+  background-color: var(--bg-main);
+  color: #1F2937;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* RTL Cairo Font fallback for Arabic */
+[dir="rtl"] body {
+  font-family: 'Cairo', 'Plus Jakarta Sans', sans-serif;
+}
+
+/* Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #E5E7EB;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #D1D5DB;
+}
+
+/* Status Pill Utilities */
+.badge-dinein {
+  background-color: var(--badge-dinein-bg);
+  color: var(--badge-dinein-text);
+}
+.badge-served {
+  background-color: var(--badge-served-bg);
+  color: var(--badge-served-text);
+}
+.badge-waitlist {
+  background-color: var(--badge-waitlist-bg);
+  color: var(--badge-waitlist-text);
+}
+.badge-takeaway {
+  background-color: var(--badge-takeaway-bg);
+  color: var(--badge-takeaway-text);
+}
+.badge-cooking {
+  background-color: var(--badge-cooking-bg);
+  color: var(--badge-cooking-text);
+}
+
+/* Eggplant Button Theme */
+.btn-eggplant {
+  background-color: var(--primary-eggplant);
+  color: #ffffff;
+  transition: all 0.2s ease-in-out;
+}
+.btn-eggplant:hover {
+  background-color: var(--primary-eggplant-hover);
+  transform: translateY(-1px);
+}
+
+/* Glassmorphism & Soft Card Elevation */
+.card-dashboard {
+  background: #ffffff;
+  border: 1px solid #F3F4F6;
+  border-radius: 1.25rem;
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03);
+}
+
+.card-hover {
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.card-hover:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 24px -4px rgba(42, 27, 61, 0.08);
+}
