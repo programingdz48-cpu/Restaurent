@@ -4,7 +4,8 @@ import socket
 import os
 from flask import Blueprint, request, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
-from models import db, User, Category, Dish, Ingredient, Recipe, RestaurantTable, Order, OrderItem, InventoryLog
+from models import db, User, Category, Dish, Ingredient, Recipe, RestaurantTable, Order, OrderItem, InventoryLog, AppSetting
+from printer_service import print_kitchen_async, test_kitchen_printer
 from datetime import datetime, timedelta
 from sqlalchemy import func
 from sqlalchemy.orm import selectinload
@@ -258,6 +259,7 @@ def create_category():
     name_en = data.get('name_en')
     name_ar = data.get('name_ar')
     name_fr = data.get('name_fr')
+    station = data.get('station', 'kitchen')
 
     if not all([name_en, name_ar, name_fr]):
         return jsonify({'error': 'Category name in 3 languages required'}), 400
@@ -265,12 +267,24 @@ def create_category():
     category = Category(
         name_en=name_en,
         name_ar=name_ar,
-        name_fr=name_fr
+        name_fr=name_fr,
+        station=station
     )
     db.session.add(category)
     db.session.commit()
 
     return jsonify(category.to_dict()), 201
+
+@api_bp.route('/categories/<int:category_id>', methods=['PUT'])
+def update_category(category_id):
+    category = Category.query.get_or_404(category_id)
+    data = request.json or {}
+    if 'name_en' in data: category.name_en = data['name_en']
+    if 'name_ar' in data: category.name_ar = data['name_ar']
+    if 'name_fr' in data: category.name_fr = data['name_fr']
+    if 'station' in data: category.station = data['station']
+    db.session.commit()
+    return jsonify(category.to_dict())
 
 # --- MENU MANAGEMENT (CRUD) ---
 @api_bp.route('/dishes', methods=['GET'])
@@ -287,6 +301,7 @@ def create_dish():
     price = data.get('price')
     image_url = data.get('image_url')
     category_id = data.get('category_id')
+    station = data.get('station')
 
     if not all([name_en, name_ar, name_fr, price, category_id]):
         return jsonify({'error': 'Missing required fields'}), 400
@@ -298,7 +313,8 @@ def create_dish():
         price=float(price),
         image_url=image_url or '/images/beef_steak.png',
         is_available=True,
-        category_id=int(category_id)
+        category_id=int(category_id),
+        station=station
     )
     db.session.add(dish)
     db.session.commit()
@@ -317,6 +333,7 @@ def update_dish(dish_id):
     if 'image_url' in data: dish.image_url = data['image_url']
     if 'category_id' in data: dish.category_id = int(data['category_id'])
     if 'is_available' in data: dish.is_available = bool(data['is_available'])
+    if 'station' in data: dish.station = data['station']
 
     db.session.commit()
     return jsonify(dish.to_dict())
@@ -426,6 +443,36 @@ def create_order():
             tbl.current_order_id = new_order.id
 
     db.session.commit()
+
+    # ── TICKET ROUTING: Send kitchen items to kitchen LAN printer ──────────
+    try:
+        enabled = AppSetting.get_val('kitchen_printer_enabled', 'true') == 'true'
+        if enabled:
+            kitchen_items = []
+            for oi in new_order.items:
+                dish = oi.dish
+                st = (dish.station or (dish.category.station if dish.category else 'kitchen')) if dish else 'kitchen'
+                if st == 'kitchen':
+                    kitchen_items.append({
+                        'name': dish.name_en or dish.name_ar,
+                        'name_ar': dish.name_ar,
+                        'quantity': oi.quantity,
+                        'price': oi.price
+                    })
+
+            if kitchen_items:
+                k_ip = AppSetting.get_val('kitchen_printer_ip', '192.168.123.100')
+                k_port = int(AppSetting.get_val('kitchen_printer_port', '9100'))
+                ticket_data = {
+                    'order_number': new_order.order_number,
+                    'table_number': new_order.table_number,
+                    'order_type': new_order.order_type,
+                    'items': kitchen_items,
+                    'notes': new_order.address if new_order.order_type == 'Delivery' else ''
+                }
+                print_kitchen_async(ticket_data, k_ip, k_port)
+    except Exception as pr_err:
+        print(f"[KITCHEN ROUTING ERROR] {pr_err}")
 
     return jsonify({'order': new_order.to_dict()}), 201
 
@@ -794,4 +841,49 @@ def delete_table(table_id):
     db.session.delete(table)
     db.session.commit()
     return jsonify({'success': True})
+
+
+# ── PRINTER & SYSTEM SETTINGS ────────────────────────────────────────────────
+@api_bp.route('/settings', methods=['GET'])
+def get_settings():
+    """Retrieve all system settings (kitchen printer IP, port, enabled, etc.)."""
+    settings = AppSetting.query.all()
+    res = {s.key: s.value for s in settings}
+    if 'kitchen_printer_ip' not in res or not res['kitchen_printer_ip']:
+        res['kitchen_printer_ip'] = '192.168.123.100'
+    if 'kitchen_printer_port' not in res or not res['kitchen_printer_port']:
+        res['kitchen_printer_port'] = '9100'
+    if 'kitchen_printer_enabled' not in res or not res['kitchen_printer_enabled']:
+        res['kitchen_printer_enabled'] = 'true'
+    return jsonify(res)
+
+
+@api_bp.route('/settings', methods=['POST'])
+def save_settings():
+    """Update system settings."""
+    data = request.json or {}
+    for k, v in data.items():
+        AppSetting.set_val(k, v)
+    settings = AppSetting.query.all()
+    res = {s.key: s.value for s in settings}
+    return jsonify(res)
+
+
+@api_bp.route('/print/test-kitchen', methods=['POST'])
+def test_kitchen_print_endpoint():
+    """
+    Test connectivity and print a verification ticket on the kitchen network printer.
+    """
+    data = request.json or {}
+    ip = data.get('ip') or AppSetting.get_val('kitchen_printer_ip', '192.168.123.100')
+    port = int(data.get('port') or AppSetting.get_val('kitchen_printer_port', '9100'))
+    
+    success, msg = test_kitchen_printer(ip, port)
+    return jsonify({
+        'success': success,
+        'message': msg,
+        'ip': ip,
+        'port': port
+    }), (200 if success else 400)
+
 

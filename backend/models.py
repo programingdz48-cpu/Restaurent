@@ -25,6 +25,7 @@ class Category(db.Model):
     name_en = db.Column(db.String(50), nullable=False)
     name_ar = db.Column(db.String(50), nullable=False)
     name_fr = db.Column(db.String(50), nullable=False)
+    station = db.Column(db.String(20), default='kitchen') # 'kitchen' | 'bar'
 
     dishes = db.relationship('Dish', backref='category', lazy=True, cascade="all, delete-orphan")
 
@@ -33,7 +34,8 @@ class Category(db.Model):
             'id': self.id,
             'name_en': self.name_en,
             'name_ar': self.name_ar,
-            'name_fr': self.name_fr
+            'name_fr': self.name_fr,
+            'station': self.station or 'kitchen'
         }
 
 class Dish(db.Model):
@@ -46,10 +48,12 @@ class Dish(db.Model):
     image_url = db.Column(db.Text, nullable=True)
     is_available = db.Column(db.Boolean, default=True)
     category_id = db.Column(db.Integer, db.ForeignKey('categories.id'), nullable=False)
+    station = db.Column(db.String(20), nullable=True) # None (inherits from category) or explicit 'kitchen' | 'bar'
 
     recipes = db.relationship('Recipe', backref='dish', lazy=True, cascade="all, delete-orphan")
 
     def to_dict(self):
+        effective_station = self.station or (self.category.station if self.category else 'kitchen')
         return {
             'id': self.id,
             'name_en': self.name_en,
@@ -59,6 +63,7 @@ class Dish(db.Model):
             'image_url': self.image_url,
             'is_available': self.is_available,
             'category_id': self.category_id,
+            'station': effective_station,
             'ingredients': [r.to_dict() for r in self.recipes]
         }
 
@@ -174,6 +179,9 @@ class OrderItem(db.Model):
     dish = db.relationship('Dish')
 
     def to_dict(self):
+        st = 'kitchen'
+        if self.dish:
+            st = self.dish.station or (self.dish.category.station if self.dish.category else 'kitchen')
         return {
             'id': self.id,
             'dish_id': self.dish_id,
@@ -182,7 +190,8 @@ class OrderItem(db.Model):
             'dish_name_fr': self.dish.name_fr if self.dish else '',
             'dish_image': self.dish.image_url if self.dish else '',
             'quantity': self.quantity,
-            'price': self.price
+            'price': self.price,
+            'station': st
         }
 
 class InventoryLog(db.Model):
@@ -225,4 +234,35 @@ class RestaurantTable(db.Model):
             'status': self.status,
             'current_order_id': self.current_order_id,
             'current_order': self.current_order.to_dict() if self.current_order else None
+        }
+
+class AppSetting(db.Model):
+    __tablename__ = 'app_settings'
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(50), unique=True, nullable=False)
+    value = db.Column(db.Text, nullable=True)
+
+    @classmethod
+    def get_val(cls, key, default=None):
+        try:
+            item = cls.query.filter_by(key=key).first()
+            return item.value if item and item.value is not None else default
+        except Exception:
+            return default
+
+    @classmethod
+    def set_val(cls, key, value):
+        item = cls.query.filter_by(key=key).first()
+        if item:
+            item.value = str(value)
+        else:
+            item = cls(key=key, value=str(value))
+            db.session.add(item)
+        db.session.commit()
+        return item
+
+    def to_dict(self):
+        return {
+            'key': self.key,
+            'value': self.value
         }

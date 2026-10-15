@@ -13,7 +13,8 @@ import {
   Radio,
   X,
   Copy,
-  Check
+  Check,
+  Settings
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 
@@ -77,6 +78,7 @@ export const Sidebar = ({ activeTab, setActiveTab }) => {
     { id: 'menu', label: t('menu'), icon: UtensilsCrossed, roles: ['Manager'] },
     { id: 'inventory', label: t('inventory'), icon: Boxes, roles: ['Manager'] },
     { id: 'analytics', label: t('analytics'), icon: BarChart3, roles: ['Manager'] },
+    { id: 'settings', label: t('printer_settings') || t('settings'), icon: Settings, roles: ['Manager'] },
   ];
 
   const visibleNavItems = navItems.filter(item => item.roles.includes(currentRole));

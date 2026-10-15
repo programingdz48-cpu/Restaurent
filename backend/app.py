@@ -93,10 +93,47 @@ def auto_seed_if_empty():
         print(f"[--] Tables already exist ({RestaurantTable.query.count()} tables). Skipping table seed.")
 
 
+def run_migrations():
+    """Ensure new columns and initial printer settings exist safely."""
+    from sqlalchemy import text
+    from models import AppSetting
+
+    try:
+        db.session.execute(text("ALTER TABLE categories ADD COLUMN station VARCHAR(20) DEFAULT 'kitchen'"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+    try:
+        db.session.execute(text("ALTER TABLE dishes ADD COLUMN station VARCHAR(20) DEFAULT NULL"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+    # Default drinks and fruits categories to 'bar'
+    try:
+        db.session.execute(text("UPDATE categories SET station = 'bar' WHERE LOWER(name_en) IN ('drinks', 'fruits') OR name_ar IN ('مشروبات', 'فواكه')"))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+    # Ensure default printer settings exist
+    try:
+        if not AppSetting.get_val('kitchen_printer_ip'):
+            AppSetting.set_val('kitchen_printer_ip', '192.168.123.100')
+        if not AppSetting.get_val('kitchen_printer_port'):
+            AppSetting.set_val('kitchen_printer_port', '9100')
+        if not AppSetting.get_val('kitchen_printer_enabled'):
+            AppSetting.set_val('kitchen_printer_enabled', 'true')
+    except Exception as e:
+        print(f"[WARN] AppSetting init: {e}")
+
+
 if __name__ == '__main__':
     with app.app_context():
         # Create tables if they don't exist (safe — never drops existing data)
         db.create_all()
+        run_migrations()
         # Auto-seed only if data is missing
         try:
             auto_seed_if_empty()

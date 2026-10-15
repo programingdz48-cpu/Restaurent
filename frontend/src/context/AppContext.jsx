@@ -23,6 +23,11 @@ export const AppProvider = ({ children }) => {
   const [ingredients, setIngredients] = useState([]);
   const [dailySummary, setDailySummary] = useState(null);
   const [tables, setTables] = useState([]);
+  const [settings, setSettings] = useState({
+    kitchen_printer_ip: '192.168.123.100',
+    kitchen_printer_port: '9100',
+    kitchen_printer_enabled: 'true'
+  });
 
   // UI State
   const [cart, setCart] = useState([]);
@@ -144,14 +149,15 @@ export const AppProvider = ({ children }) => {
   const fetchData = async (showLoading = false) => {
     if (showLoading) setLoading(true);
     try {
-      const [catsRes, dishesRes, ordersRes, repRes, ingRes, sumRes, tablesRes] = await Promise.all([
+      const [catsRes, dishesRes, ordersRes, repRes, ingRes, sumRes, tablesRes, setRes] = await Promise.all([
         fetch(`${API_BASE}/categories`).then(r => r.json()),
         fetch(`${API_BASE}/dishes`).then(r => r.json()),
         fetch(`${API_BASE}/orders`).then(r => r.json()),
         fetch(`${API_BASE}/reports`).then(r => r.json()),
         fetch(`${API_BASE}/ingredients`).then(r => r.json()),
         fetch(`${API_BASE}/inventory/daily-summary`).then(r => r.json()),
-        fetch(`${API_BASE}/tables`).then(r => r.json())
+        fetch(`${API_BASE}/tables`).then(r => r.json()),
+        fetch(`${API_BASE}/settings`).then(r => r.json()).catch(() => ({}))
       ]);
 
       if (Array.isArray(catsRes)) setCategories(catsRes);
@@ -161,6 +167,7 @@ export const AppProvider = ({ children }) => {
       if (Array.isArray(ingRes)) setIngredients(ingRes);
       if (sumRes && !sumRes.error) setDailySummary(sumRes);
       if (Array.isArray(tablesRes)) setTables(tablesRes);
+      if (setRes && !setRes.error && setRes.kitchen_printer_ip) setSettings(setRes);
       
     } catch (error) {
       console.warn("Backend API offline. Using memory fallbacks.", error);
@@ -710,6 +717,97 @@ export const AppProvider = ({ children }) => {
     }
   };
 
+  const updateCategory = async (categoryId, catData) => {
+    try {
+      const res = await fetch(`${API_BASE}/categories/${categoryId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(catData)
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setCategories(prev => prev.map(c => c.id === categoryId ? updated : c));
+        addToast(language === 'ar' ? 'تم تحديث التصنيف بنجاح ✓' : 'Category updated ✓', 'success');
+        return updated;
+      }
+    } catch (e) {
+      setCategories(prev => prev.map(c => c.id === categoryId ? { ...c, ...catData } : c));
+    }
+  };
+
+  const fetchSettings = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/settings`);
+      if (res.ok) {
+        const data = await res.json();
+        setSettings(data);
+        return data;
+      }
+    } catch (e) {
+      console.warn("Failed to fetch settings", e);
+    }
+  };
+
+  const saveSettings = async (newSettings) => {
+    try {
+      const res = await fetch(`${API_BASE}/settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newSettings)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setSettings(data);
+        addToast(language === 'ar' ? 'تم حفظ الإعدادات بنجاح ✓' : 'Settings saved successfully ✓', 'success');
+        return { success: true, settings: data };
+      } else {
+        addToast(language === 'ar' ? 'فشل حفظ الإعدادات' : 'Failed to save settings', 'error');
+        return { success: false };
+      }
+    } catch (e) {
+      addToast(language === 'ar' ? 'خطأ في الاتصال بالخادم' : 'Server connection error', 'error');
+      return { success: false };
+    }
+  };
+
+  const testKitchenPrinter = async (ip, port) => {
+    try {
+      const res = await fetch(`${API_BASE}/print/test-kitchen`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ip, port })
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        addToast(
+          language === 'ar' 
+            ? `✅ طابعة المطبخ متصلة وتطبع بنجاح! (${data.ip})` 
+            : `✅ Kitchen printer connected & printing! (${data.ip})`,
+          'success',
+          4000
+        );
+        return { success: true, message: data.message };
+      } else {
+        addToast(
+          language === 'ar'
+            ? `❌ تعذر الاتصال بالطابعة: ${data.message || 'خطأ'}`
+            : `❌ Printer connection failed: ${data.message || 'Error'}`,
+          'error',
+          5000
+        );
+        return { success: false, message: data.message };
+      }
+    } catch (e) {
+      addToast(
+        language === 'ar'
+          ? `❌ تعذر الاتصال بالخادم: ${e.message}`
+          : `❌ Server unreachable: ${e.message}`,
+        'error'
+      );
+      return { success: false, message: e.message };
+    }
+  };
+
   // Fetch data when authenticated
   useEffect(() => {
     if (isAuthenticated) {
@@ -848,6 +946,11 @@ export const AppProvider = ({ children }) => {
     // Printer
     printThermal,
     printKitchen,
+    settings,
+    fetchSettings,
+    saveSettings,
+    testKitchenPrinter,
+    updateCategory,
     
     loading,
     searchQuery,
@@ -871,6 +974,7 @@ export const AppProvider = ({ children }) => {
     ingredients,
     dailySummary,
     tables,
+    settings,
     cart,
     cartItemCount,
     loading,

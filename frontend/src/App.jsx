@@ -56,6 +56,7 @@ const MainLayout = () => {
   const getManagerDefaultTab = () => {
     if (activeTab === 'analytics') return 'overview';
     if (activeTab === 'menu') return 'menu';
+    if (activeTab === 'settings') return 'settings';
     return 'overview';
   };
 
@@ -73,7 +74,7 @@ const MainLayout = () => {
           {activeTab === 'tables' && <TablesScreen />}
           {activeTab === 'kds' && <ChefKDSScreen />}
           {activeTab === 'inventory' && <InventoryScreen />}
-          {(activeTab === 'menu' || activeTab === 'analytics') && (
+          {(activeTab === 'menu' || activeTab === 'analytics' || activeTab === 'settings') && (
             <ManagerDashboard defaultTab={getManagerDefaultTab()} />
           )}
         </main>
