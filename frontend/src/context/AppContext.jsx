@@ -402,16 +402,24 @@ export const AppProvider = ({ children }) => {
       
       if (data.error) {
         addToast(data.error, 'error');
-        return;
+        return null;
       }
 
-      await fetchData();
+      const createdOrder = data.order || null;
+      if (createdOrder) {
+        setOrders(prev => [createdOrder, ...prev.filter(o => o.id !== createdOrder.id)]);
+      }
       clearCart();
       addToast(t('toast_order_placed'), 'success');
+
+      // Sync lightweight in background without blocking UI or printer
+      fetchDataSilent();
+      return createdOrder;
     } catch (err) {
       // Network error — backend is unreachable
       console.warn("Backend offline. Cannot place order.", err);
       addToast('⚠️ لا يمكن الاتصال بالخادم. تأكد من تشغيل البيكاند.', 'error');
+      return null;
     }
   };
 
@@ -422,7 +430,10 @@ export const AppProvider = ({ children }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status })
       });
-      if (res.ok) fetchData();
+      if (res.ok) {
+        setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status } : o));
+        fetchDataSilent();
+      }
     } catch (err) {
       setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status } : o));
     }

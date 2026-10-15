@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { OrderTrackerScreen } from './OrderTrackerScreen';
 import { 
@@ -54,6 +54,16 @@ export const POSScreen = () => {
   const [orderType, setOrderType] = useState('Dine in');
   const [discount, setDiscount] = useState(0);
   const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [lastPlacedOrder, setLastPlacedOrder] = useState(null);
+  const [autoPrint, setAutoPrint] = useState(() => localStorage.getItem('restoflow_autoprint') === 'true');
+
+  const toggleAutoPrint = () => {
+    setAutoPrint(prev => {
+      const next = !prev;
+      localStorage.setItem('restoflow_autoprint', String(next));
+      return next;
+    });
+  };
 
   // Table & Delivery Form State
   const [selectedTableNumber, setSelectedTableNumber] = useState('');
@@ -81,6 +91,30 @@ export const POSScreen = () => {
   const subtotal = cartItemsDetailed.reduce((sum, item) => sum + (item.dish.price * item.quantity), 0);
   const total = Math.max(0, subtotal - discount);
   const currentOrderNumber = `F0${Math.floor(Math.random() * 89999) + 10000}`;
+
+  // Active receipt object (uses cart if populated, or lastPlacedOrder after checkout)
+  const activeReceipt = useMemo(() => {
+    if (cart.length > 0) {
+      return {
+        order_number: currentOrderNumber,
+        order_type: orderType,
+        payment_method: paymentMethod,
+        table_number: selectedTableNumber,
+        items: cartItemsDetailed.map(i => ({
+          name: language === 'ar' ? i.dish.name_ar : language === 'fr' ? i.dish.name_fr : i.dish.name_en,
+          quantity: i.quantity,
+          price: i.dish.price,
+          subtotal: i.dish.price * i.quantity
+        })),
+        subtotal,
+        discount,
+        total,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        date: new Date().toLocaleDateString()
+      };
+    }
+    return lastPlacedOrder;
+  }, [cart, cartItemsDetailed, subtotal, discount, total, orderType, paymentMethod, selectedTableNumber, currentOrderNumber, lastPlacedOrder, language]);
 
   const handlePrintNow = () => {
     window.print();
@@ -458,27 +492,59 @@ export const POSScreen = () => {
 
           {/* Action Buttons: Print Thermal Receipt & Place Order */}
           <div className="space-y-2">
+            {/* Auto Print on Order Checkbox Toggle */}
+            <div className="flex items-center justify-between py-1 px-1 text-xs text-slate-600 font-bold border-b border-gray-100 mb-1">
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoPrint}
+                  onChange={toggleAutoPrint}
+                  className="w-4 h-4 rounded text-[#2A1B3D] focus:ring-0 cursor-pointer"
+                />
+                <span className="text-[11px] sm:text-xs text-slate-700">{t('auto_print')}</span>
+              </label>
+            </div>
+
+            {/* Print receipt button (active if cart has items OR if lastPlacedOrder exists) */}
             <button
               onClick={() => setShowReceiptModal(true)}
-              disabled={cart.length === 0}
-              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border text-xs font-bold transition-all ${
-                cart.length === 0 
+              disabled={!activeReceipt}
+              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                !activeReceipt 
                   ? 'bg-gray-100 text-gray-400 cursor-not-allowed border-gray-200' 
-                  : 'bg-gray-50 text-gray-800 border-gray-300 hover:bg-gray-100'
+                  : 'bg-gray-50 text-gray-800 border-gray-300 hover:bg-gray-100 shadow-xs active:scale-[0.99]'
               }`}
             >
-              <Printer className="w-4 h-4" />
-              <span>{t('print_receipt')}</span>
+              <Printer className="w-4 h-4 text-slate-700" />
+              <span>
+                {cart.length > 0 
+                  ? t('print_receipt') 
+                  : (lastPlacedOrder ? `${t('print_last_receipt')} (#${lastPlacedOrder.order_number})` : t('print_receipt'))}
+              </span>
             </button>
 
             <button
-              onClick={() => {
+              onClick={async () => {
                 if (orderType === 'Delivery' && !phoneInput.trim()) {
                   if (addToast) addToast(t('phone_required_error'), 'error');
                   return;
                 }
 
-                placeOrder({
+                // Capture snapshot for receipt
+                const itemsSnapshot = cartItemsDetailed.map(i => ({
+                  name: language === 'ar' ? i.dish.name_ar : language === 'fr' ? i.dish.name_fr : i.dish.name_en,
+                  quantity: i.quantity,
+                  price: i.dish.price,
+                  subtotal: i.dish.price * i.quantity
+                }));
+                const subtotalVal = subtotal;
+                const totalVal = total;
+                const discountVal = discount;
+                const orderTypeVal = orderType;
+                const paymentMethodVal = paymentMethod;
+                const tableVal = selectedTableNumber;
+
+                const newOrder = await placeOrder({
                   order_type: orderType,
                   discount: discount,
                   payment_method: paymentMethod,
@@ -487,6 +553,28 @@ export const POSScreen = () => {
                   address: orderType === 'Delivery' ? addressInput : null,
                   customer_name: customerNameInput
                 });
+
+                if (newOrder) {
+                  const receiptData = {
+                    order_number: newOrder.order_number || currentOrderNumber,
+                    order_type: orderTypeVal,
+                    payment_method: paymentMethodVal,
+                    table_number: tableVal,
+                    items: itemsSnapshot,
+                    subtotal: subtotalVal,
+                    discount: discountVal,
+                    total: totalVal,
+                    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    date: new Date().toLocaleDateString()
+                  };
+                  setLastPlacedOrder(receiptData);
+
+                  if (autoPrint) {
+                    setTimeout(() => {
+                      window.print();
+                    }, 150);
+                  }
+                }
 
                 setPhoneInput('');
                 setAddressInput('');
@@ -511,7 +599,7 @@ export const POSScreen = () => {
       )}
 
 
-      {/* THERMAL RECEIPT PRINT STYLES */}
+      {/* THERMAL RECEIPT PRINT STYLES - ULTRA FAST & COMPATIBLE WITH 80MM PRINTERS */}
       <style>{`
         @media print {
           @page {
@@ -531,37 +619,38 @@ export const POSScreen = () => {
             visibility: visible !important;
           }
           #printable-receipt {
-            position: fixed !important;
+            position: absolute !important;
             top: 0 !important;
             left: 0 !important;
-            width: 80mm !important;
-            max-width: 80mm !important;
-            padding: 3mm !important;
-            margin: 0 !important;
+            width: 76mm !important;
+            max-width: 76mm !important;
+            padding: 2mm !important;
+            margin: 0 auto !important;
             background: white !important;
             border: none !important;
             border-radius: 0 !important;
             box-shadow: none !important;
-            font-size: 14px !important;
-            line-height: 1.5 !important;
+            font-size: 13px !important;
+            line-height: 1.4 !important;
+            font-family: 'Courier New', Courier, monospace !important;
             color: #000 !important;
           }
           #printable-receipt .receipt-header h2 {
-            font-size: 22px !important;
+            font-size: 20px !important;
             font-weight: 900 !important;
           }
           #printable-receipt .receipt-divider {
             border-top: 1px dashed #000 !important;
           }
           #printable-receipt .print-tearoff {
-            height: 200mm !important;
+            height: 8mm !important;
           }
         }
       `}</style>
 
       {/* THERMAL RECEIPT PREVIEW & PRINT MODAL */}
       <AnimatePresence>
-        {showReceiptModal && (
+        {showReceiptModal && activeReceipt && (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
@@ -571,10 +660,15 @@ export const POSScreen = () => {
               style={{ maxHeight: '90vh' }}
             >
               <div className="flex items-center justify-between border-b pb-3 mb-4 flex-shrink-0">
-                <h3 className="font-extrabold text-lg text-[#2A1B3D]">{t('thermal_receipt')}</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-extrabold text-lg text-[#2A1B3D]">{t('thermal_receipt')}</h3>
+                  <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">
+                    #{activeReceipt.order_number}
+                  </span>
+                </div>
                 <button
                   onClick={() => setShowReceiptModal(false)}
-                  className="p-1.5 rounded-full hover:bg-gray-100 text-gray-400"
+                  className="p-1.5 rounded-full hover:bg-gray-100 text-gray-400 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -587,11 +681,12 @@ export const POSScreen = () => {
                     <h2 className="font-black text-xl uppercase tracking-wide">SINOVA</h2>
                     <div className="receipt-divider border-t border-dashed border-gray-400 my-2" />
                     <div className="flex justify-between text-xs text-gray-700 font-bold">
-                      <span>#{currentOrderNumber}</span>
-                      <span>{new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span>#{activeReceipt.order_number}</span>
+                      <span>{activeReceipt.time || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
-                    <div className="text-xs text-left rtl:text-right font-bold text-gray-700">
-                      {orderType}
+                    <div className="flex justify-between text-xs text-gray-700 font-bold mt-0.5">
+                      <span>{activeReceipt.order_type}</span>
+                      {activeReceipt.table_number && <span>{t('table_no')} #{activeReceipt.table_number}</span>}
                     </div>
                   </div>
 
@@ -599,10 +694,10 @@ export const POSScreen = () => {
 
                   {/* Items */}
                   <div className="py-1 space-y-0.5">
-                    {cartItemsDetailed.map(({ dish, quantity }) => (
-                      <div key={dish.id} className="flex justify-between">
-                        <span className="truncate" style={{ maxWidth: '220px' }}>{quantity}x {dish.name_en}</span>
-                        <span className="font-bold whitespace-nowrap">{(dish.price * quantity).toFixed(2)}</span>
+                    {activeReceipt.items && activeReceipt.items.map((item, idx) => (
+                      <div key={idx} className="flex justify-between text-xs">
+                        <span className="truncate" style={{ maxWidth: '220px' }}>{item.quantity}x {item.name}</span>
+                        <span className="font-bold whitespace-nowrap">{(item.subtotal || item.price * item.quantity).toFixed(2)}</span>
                       </div>
                     ))}
                   </div>
@@ -610,16 +705,16 @@ export const POSScreen = () => {
                   <div className="receipt-divider border-t border-dashed border-gray-400 my-1" />
 
                   {/* Totals */}
-                  <div className="py-1 space-y-0.5">
-                    {discount > 0 && (
-                      <div className="flex justify-between text-xs">
+                  <div className="py-1 space-y-0.5 text-xs">
+                    {activeReceipt.discount > 0 && (
+                      <div className="flex justify-between">
                         <span>{t('discount')}</span>
-                        <span>-{discount.toFixed(2)} {t('currency')}</span>
+                        <span>-{activeReceipt.discount.toFixed(2)} {t('currency')}</span>
                       </div>
                     )}
                     <div className="flex justify-between font-black text-base pt-1">
                       <span>TOTAL</span>
-                      <span>{total.toFixed(2)} {t('currency')}</span>
+                      <span>{(activeReceipt.total || 0).toFixed(2)} {t('currency')}</span>
                     </div>
                   </div>
 
@@ -628,16 +723,17 @@ export const POSScreen = () => {
                   {/* Payment */}
                   <div className="flex justify-between text-xs text-gray-600">
                     <span>Payment:</span>
-                    <span className="font-bold uppercase">{paymentMethod}</span>
+                    <span className="font-bold uppercase">{activeReceipt.payment_method || 'CASH'}</span>
                   </div>
 
                   {/* Footer */}
                   <div className="text-center pt-3 pb-1 text-xs text-gray-500">
                     *** MERCI POUR VOTRE VISITE ***
                   </div>
-                  {/* Blank space for thermal printer tear-off - only visible when printing */}
+                  {/* Blank space for thermal printer tear-off */}
                   <div className="print-tearoff" style={{ height: 0 }} />
                 </div>
+
               </div>
 
               <div className="flex gap-2 pt-2 border-t border-gray-100 flex-shrink-0">
