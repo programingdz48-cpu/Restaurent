@@ -1,5 +1,5 @@
 // @refresh reset
-import React, { createContext, useState, useEffect, useContext, useCallback, useRef } from 'react';
+import React, { createContext, useState, useEffect, useContext, useCallback, useRef, useMemo } from 'react';
 import { translations } from './translations';
 
 const AppContext = createContext();
@@ -170,22 +170,55 @@ export const AppProvider = ({ children }) => {
     }
   };
 
-  // Silent fetch (no loading spinner) for auto-refresh
+  // Lightweight fetch for real-time live data (orders + tables)
+  // Compares incoming data with previous state to prevent unnecessary React re-renders
   const fetchDataSilent = async () => {
     try {
-      const [ordersRes, ingRes, sumRes, tablesRes] = await Promise.all([
-        fetch(`${API_BASE}/orders`).then(r => r.json()),
-        fetch(`${API_BASE}/ingredients`).then(r => r.json()),
-        fetch(`${API_BASE}/inventory/daily-summary`).then(r => r.json()),
+      const [ordersRes, tablesRes] = await Promise.all([
+        fetch(`${API_BASE}/orders?limit=200`).then(r => r.json()),
         fetch(`${API_BASE}/tables`).then(r => r.json())
       ]);
-      if (Array.isArray(ordersRes)) setOrders(ordersRes);
+
+      if (Array.isArray(ordersRes)) {
+        setOrders(prevOrders => {
+          if (prevOrders.length === ordersRes.length) {
+            const hasChange = ordersRes.some((newO, i) => {
+              const oldO = prevOrders[i];
+              return !oldO || newO.id !== oldO.id || newO.status !== oldO.status;
+            });
+            if (!hasChange) return prevOrders; // Same reference: zero re-render!
+          }
+          return ordersRes;
+        });
+      }
+
+      if (Array.isArray(tablesRes)) {
+        setTables(prevTables => {
+          if (prevTables.length === tablesRes.length) {
+            const hasChange = tablesRes.some((newT, i) => {
+              const oldT = prevTables[i];
+              return !oldT || newT.id !== oldT.id || newT.status !== oldT.status;
+            });
+            if (!hasChange) return prevTables; // Same reference: zero re-render!
+          }
+          return tablesRes;
+        });
+      }
+    } catch (error) {
+      // Silent fail for background polling
+    }
+  };
+
+  // Dedicated inventory fetcher (only called when inventory screen is viewed or updated)
+  const fetchInventoryData = async () => {
+    try {
+      const [ingRes, sumRes] = await Promise.all([
+        fetch(`${API_BASE}/ingredients`).then(r => r.json()),
+        fetch(`${API_BASE}/inventory/daily-summary`).then(r => r.json())
+      ]);
       if (Array.isArray(ingRes)) setIngredients(ingRes);
       if (sumRes && !sumRes.error) setDailySummary(sumRes);
-      if (Array.isArray(tablesRes)) setTables(tablesRes);
-    } catch (error) {
-      // Silent fail for auto-refresh
-    }
+    } catch (e) {}
   };
 
   const initializeMockFallbacks = () => {
@@ -754,65 +787,88 @@ export const AppProvider = ({ children }) => {
   // Cart total item count
   const cartItemCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
+  const contextValue = useMemo(() => ({
+    language,
+    changeLanguage,
+    currentRole,
+    currentUser,
+    
+    // Auth
+    isAuthenticated,
+    authLoading,
+    login,
+    logout,
+
+    categories,
+    dishes,
+    orders,
+    reports,
+    ingredients,
+    dailySummary,
+
+    // Table Management
+    tables,
+    addTable,
+    updateTableStatus,
+    deleteTable,
+    
+    cart,
+    cartItemCount,
+    addToCart,
+    removeFromCart,
+    clearCart,
+    placeOrder,
+    updateOrderStatus,
+    addCategory,
+    addOrUpdateDish,
+    deleteDish,
+
+    // Inventory & Recipe Management
+    ingredients,
+    dailySummary,
+    fetchInventoryData,
+    addOrUpdateIngredient,
+    deleteIngredient,
+    logIngredientAction,
+    fetchDishRecipe,
+    saveDishRecipeItem,
+    deleteDishRecipeItem,
+
+    // Printer
+    printThermal,
+    printKitchen,
+    
+    loading,
+    searchQuery,
+    setSearchQuery,
+    t,
+
+    // Toast
+    toasts,
+    addToast,
+    removeToast
+  }), [
+    language,
+    currentRole,
+    currentUser,
+    isAuthenticated,
+    authLoading,
+    categories,
+    dishes,
+    orders,
+    reports,
+    ingredients,
+    dailySummary,
+    tables,
+    cart,
+    cartItemCount,
+    loading,
+    searchQuery,
+    toasts
+  ]);
+
   return (
-    <AppContext.Provider value={{
-      language,
-      changeLanguage,
-      currentRole,
-      currentUser,
-      
-      // Auth
-      isAuthenticated,
-      authLoading,
-      login,
-      logout,
-
-      categories,
-      dishes,
-      orders,
-      reports,
-      ingredients,
-      dailySummary,
-
-      // Table Management
-      tables,
-      addTable,
-      updateTableStatus,
-      deleteTable,
-      
-      cart,
-      cartItemCount,
-      addToCart,
-      removeFromCart,
-      clearCart,
-      placeOrder,
-      updateOrderStatus,
-      addCategory,
-      addOrUpdateDish,
-      deleteDish,
-
-      // Inventory & Recipe Management
-      addOrUpdateIngredient,
-      deleteIngredient,
-      logIngredientAction,
-      fetchDishRecipe,
-      saveDishRecipeItem,
-      deleteDishRecipeItem,
-
-      // Printer Simulation (dev) / Real printer (production)
-      printThermal,
-      printKitchen,
-      
-      loading,
-      searchQuery,
-      setSearchQuery,
-      t,
-
-      // Toast
-      toasts,
-      addToast,
-      removeToast
-    }}>
+    <AppContext.Provider value={contextValue}>
       {children}
     </AppContext.Provider>
   );

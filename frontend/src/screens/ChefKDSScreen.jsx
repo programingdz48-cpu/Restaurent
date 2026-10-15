@@ -1,13 +1,14 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useApp } from '../context/AppContext';
 import { ChefHat, Clock, CheckCircle2, Play, Flame, Check, Phone, MapPin } from 'lucide-react';
-import { motion } from 'framer-motion';
 
 export const ChefKDSScreen = () => {
   const { t, language, orders, updateOrderStatus } = useApp();
 
-  // Filter non-served orders
-  const activeOrders = orders.filter(o => o.status !== 'Served');
+  // Filter non-served orders with memoization
+  const activeOrders = useMemo(() => {
+    return orders.filter(o => o.status !== 'Served');
+  }, [orders]);
 
   const getStatusColor = (status) => {
     switch (status) {
@@ -60,11 +61,9 @@ export const ChefKDSScreen = () => {
           activeOrders.map((order) => {
             const statusClass = getStatusColor(order.status);
             return (
-              <motion.div
+              <div
                 key={order.id}
-                initial={{ scale: 0.95, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                className={`bg-white rounded-3xl ${statusClass} p-4 sm:p-5 flex flex-col justify-between space-y-4`}
+                className={`bg-white rounded-3xl ${statusClass} p-4 sm:p-5 flex flex-col justify-between space-y-4 transition-all duration-150 hover:shadow-md`}
               >
                 {/* Ticket Header */}
                 <div>
@@ -161,7 +160,8 @@ export const ChefKDSScreen = () => {
                   )}
                 </div>
 
-              </motion.div>
+              </div>
+
             );
           })
         )}

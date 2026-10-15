@@ -7,6 +7,7 @@ from werkzeug.utils import secure_filename
 from models import db, User, Category, Dish, Ingredient, Recipe, RestaurantTable, Order, OrderItem, InventoryLog
 from datetime import datetime, timedelta
 from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 
 api_bp = Blueprint('api', __name__, url_prefix='/api')
 
@@ -332,10 +333,25 @@ def delete_dish(dish_id):
 @api_bp.route('/orders', methods=['GET'])
 def get_orders():
     status = request.args.get('status')
+    active_only = request.args.get('active_only')
+    limit = request.args.get('limit', type=int)
+
+    query = Order.query.options(
+        selectinload(Order.items).selectinload(OrderItem.dish)
+    ).order_by(Order.created_at.desc())
+
     if status:
-        orders = Order.query.filter_by(status=status).order_by(Order.created_at.desc()).all()
+        query = query.filter_by(status=status)
+    elif active_only == 'true':
+        query = query.filter(Order.status.in_(['Pending', 'Preparing', 'Ready']))
+
+    if limit:
+        query = query.limit(limit)
     else:
-        orders = Order.query.order_by(Order.created_at.desc()).all()
+        # Default safety limit so queries don't fetch tens of thousands of records
+        query = query.limit(300)
+
+    orders = query.all()
     return jsonify([o.to_dict() for o in orders])
 
 @api_bp.route('/orders', methods=['POST'])
@@ -481,26 +497,33 @@ def get_ingredients():
     ingredients = Ingredient.query.all()
     start_today = get_start_of_today()
 
+    # Batch calculate sales used today for ALL ingredients in 1 single query
+    sales_rows = db.session.query(
+        Recipe.ingredient_id,
+        func.sum(OrderItem.quantity * Recipe.quantity)
+    ).join(Dish, Recipe.dish_id == Dish.id)\
+     .join(OrderItem, Dish.id == OrderItem.dish_id)\
+     .join(Order, OrderItem.order_id == Order.id)\
+     .filter(Order.created_at >= start_today)\
+     .group_by(Recipe.ingredient_id).all()
+    sales_by_ingredient = {row[0]: (row[1] or 0.0) for row in sales_rows}
+
+    # Batch calculate manual usage logs today for ALL ingredients in 1 single query
+    manual_rows = db.session.query(
+        InventoryLog.ingredient_id,
+        func.sum(func.abs(InventoryLog.quantity_changed))
+    ).filter(InventoryLog.action.like('usage%'))\
+     .filter(InventoryLog.created_at >= start_today)\
+     .group_by(InventoryLog.ingredient_id).all()
+    manual_by_ingredient = {row[0]: (row[1] or 0.0) for row in manual_rows}
+
     result = []
     for ing in ingredients:
-        # Calculate quantity used today from order items
-        sales_used = db.session.query(
-            func.sum(OrderItem.quantity * Recipe.quantity)
-        ).join(Order, OrderItem.order_id == Order.id)\
-         .join(Dish, OrderItem.dish_id == Dish.id)\
-         .join(Recipe, Dish.id == Recipe.dish_id)\
-         .filter(Recipe.ingredient_id == ing.id)\
-         .filter(Order.created_at >= start_today).scalar() or 0.0
-
-        # Calculate manual usage logs today
-        manual_used = db.session.query(
-            func.sum(func.abs(InventoryLog.quantity_changed))
-        ).filter(InventoryLog.ingredient_id == ing.id)\
-         .filter(InventoryLog.action.like('usage%'))\
-         .filter(InventoryLog.created_at >= start_today).scalar() or 0.0
+        sales_used = sales_by_ingredient.get(ing.id, 0.0)
+        manual_used = manual_by_ingredient.get(ing.id, 0.0)
 
         used_today = round(float(sales_used + manual_used), 2)
-        cost_today = round(used_today * float(ing.purchase_price), 2)
+        cost_today = round(used_today * float(ing.purchase_price or 0.0), 2)
 
         data = ing.to_dict()
         data['used_today'] = used_today
@@ -654,6 +677,26 @@ def get_daily_inventory_summary():
     ingredients = Ingredient.query.all()
     start_today = get_start_of_today()
 
+    # Batch calculate sales used today for ALL ingredients in 1 single query
+    sales_rows = db.session.query(
+        Recipe.ingredient_id,
+        func.sum(OrderItem.quantity * Recipe.quantity)
+    ).join(Dish, Recipe.dish_id == Dish.id)\
+     .join(OrderItem, Dish.id == OrderItem.dish_id)\
+     .join(Order, OrderItem.order_id == Order.id)\
+     .filter(Order.created_at >= start_today)\
+     .group_by(Recipe.ingredient_id).all()
+    sales_by_ingredient = {row[0]: (row[1] or 0.0) for row in sales_rows}
+
+    # Batch calculate manual usage logs today for ALL ingredients in 1 single query
+    manual_rows = db.session.query(
+        InventoryLog.ingredient_id,
+        func.sum(func.abs(InventoryLog.quantity_changed))
+    ).filter(InventoryLog.action.like('usage%'))\
+     .filter(InventoryLog.created_at >= start_today)\
+     .group_by(InventoryLog.ingredient_id).all()
+    manual_by_ingredient = {row[0]: (row[1] or 0.0) for row in manual_rows}
+
     total_daily_cost = 0.0
     items_used_count = 0
     low_stock_count = 0
@@ -671,19 +714,8 @@ def get_daily_inventory_summary():
         elif stock_val <= min_val:
             low_stock_count += 1
 
-        sales_used = db.session.query(
-            func.sum(OrderItem.quantity * Recipe.quantity)
-        ).join(Order, OrderItem.order_id == Order.id)\
-         .join(Dish, OrderItem.dish_id == Dish.id)\
-         .join(Recipe, Dish.id == Recipe.dish_id)\
-         .filter(Recipe.ingredient_id == ing.id)\
-         .filter(Order.created_at >= start_today).scalar() or 0.0
-
-        manual_used = db.session.query(
-            func.sum(func.abs(InventoryLog.quantity_changed))
-        ).filter(InventoryLog.ingredient_id == ing.id)\
-         .filter(InventoryLog.action.like('usage%'))\
-         .filter(InventoryLog.created_at >= start_today).scalar() or 0.0
+        sales_used = sales_by_ingredient.get(ing.id, 0.0)
+        manual_used = manual_by_ingredient.get(ing.id, 0.0)
 
         used_today = round(float(sales_used + manual_used), 2)
         cost_today = round(used_today * price_val, 2)

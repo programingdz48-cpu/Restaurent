@@ -28,6 +28,7 @@ export const InventoryScreen = () => {
     dishes, 
     ingredients, 
     dailySummary,
+    fetchInventoryData,
     addOrUpdateIngredient, 
     deleteIngredient, 
     logIngredientAction,
@@ -35,6 +36,10 @@ export const InventoryScreen = () => {
     saveDishRecipeItem,
     deleteDishRecipeItem
   } = useApp();
+
+  useEffect(() => {
+    if (fetchInventoryData) fetchInventoryData();
+  }, []);
 
   // Helper to format floating numbers to at most 2 decimal places without trailing floating-point noise
   const formatQty = (val) => {
