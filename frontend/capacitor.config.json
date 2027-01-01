@@ -1,0 +1,12 @@
+{
+  "appId": "com.restoflow.pos",
+  "appName": "RestoFlow",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

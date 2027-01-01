@@ -1,0 +1,29 @@
+# Python & Flask backend
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+backend/.secret_key
+*.secret_key
+backend/restoflow.db*
+*.db
+*.db-wal
+*.db-shm
+backend/uploads/
+
+# Rust build artifacts
+rust-server/target/
+
+# Node & Frontend
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+*.local
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+*.log

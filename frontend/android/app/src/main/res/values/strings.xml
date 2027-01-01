@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">RestoFlow</string>
+    <string name="title_activity_main">RestoFlow</string>
+    <string name="package_name">com.restoflow.pos</string>
+    <string name="custom_url_scheme">com.restoflow.pos</string>
+</resources>

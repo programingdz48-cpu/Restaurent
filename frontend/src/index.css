@@ -1,0 +1,96 @@
+@import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+:root {
+  --bg-main: #F8F9FA;
+  --primary-eggplant: #2A1B3D;
+  --primary-eggplant-hover: #3D2957;
+  --badge-dinein-bg: #FDF0CD;
+  --badge-dinein-text: #7A5E0B;
+  --badge-served-bg: #D1F2D9;
+  --badge-served-text: #1B6D36;
+  --badge-waitlist-bg: #FBE3D8;
+  --badge-waitlist-text: #9E381A;
+  --badge-takeaway-bg: #D8EEF8;
+  --badge-takeaway-text: #175B83;
+  --badge-cooking-bg: #FDE6D2;
+  --badge-cooking-text: #8A4210;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Plus Jakarta Sans', 'Cairo', sans-serif;
+  background-color: var(--bg-main);
+  color: #1F2937;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+[dir="rtl"] body {
+  font-family: 'Cairo', 'Plus Jakarta Sans', sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #E5E7EB;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #D1D5DB;
+}
+
+/* 80mm Thermal Receipt Print Isolation */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+  html,
+  body {
+    width: 80mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  #printable-receipt,
+  #printable-receipt * {
+    visibility: visible !important;
+  }
+  #printable-receipt {
+    position: fixed !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 76mm !important;
+    max-width: 76mm !important;
+    padding: 2mm !important;
+    margin: 0 auto !important;
+    background: #ffffff !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+    font-family: 'Courier New', Courier, monospace !important;
+    color: #000000 !important;
+  }
+  #printable-receipt .receipt-header h2 {
+    font-size: 20px !important;
+    font-weight: 900 !important;
+  }
+  #printable-receipt .receipt-divider {
+    border-top: 1px dashed #000000 !important;
+  }
+  #printable-receipt .print-tearoff {
+    height: 8mm !important;
+  }
+}
